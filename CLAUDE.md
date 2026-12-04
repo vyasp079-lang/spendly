@@ -1,0 +1,29 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Spendly — a Flask expense tracker built step by step as a teaching project. The app lives in `expense-tracker/`. The git root also holds a `.venv/` and a leftover `__MACOSX/` folder from unzipping. Ignore `__MACOSX/`.
+
+Many routes and modules are deliberately left as placeholders with comments like "coming in Step N" or "Students will write this file in Step 1". Build features in that step order, and keep the existing route names and URL shapes, because templates link to them with `url_for(...)`.
+
+## Commands
+
+Run these from `expense-tracker/` using the venv at the repo root (`../.venv/Scripts/python` on Windows):
+
+- Install: `pip install -r requirements.txt` (Flask 3.1, pytest, pytest-flask)
+- Run the dev server: `python app.py`. It serves at http://localhost:5001 with debug on.
+- Run tests: `pytest`. Run a single test with `pytest path/to/test_file.py::test_name`. There are no tests yet; pytest-flask is installed for when they're added and needs an `app` fixture in `conftest.py`.
+
+## Architecture
+
+- `app.py` holds a single Flask `app` object with every route. There are no blueprints and no app factory. The routes for `/`, `/register`, `/login`, `/terms` and `/privacy` only render templates. The routes for `/logout`, `/profile` and `/expenses/add|<id>/edit|<id>/delete` return placeholder strings.
+- `database/db.py` is planned but still empty. It should provide `get_db()`, which returns a SQLite connection with `row_factory` set and foreign keys enabled, plus `init_db()` (using `CREATE TABLE IF NOT EXISTS`) and `seed_db()`. The SQLite file `expense_tracker.db` is gitignored.
+- `templates/`: every page extends `base.html`, which supplies the navbar, the footer (with the Terms and Privacy links), the Google Fonts (DM Serif Display and DM Sans) and `static/js/main.js`. Pages fill in the `title`, `head`, `content` and `scripts` blocks.
+- `static/css/style.css` is the single stylesheet for every page. `static/js/main.js` is plain JavaScript written as self-contained IIFEs that return early when their elements aren't on the page (for example, the landing-page video modal).
+- The app is aimed at Indian users: amounts are in rupees (₹).
+
+## Conventions
+
+- Commit messages use an area prefix, for example `landing: add privacy policy page and route`.
