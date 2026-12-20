@@ -1,7 +1,7 @@
 # Plan: Step 1 — Database Setup
 
 ## Context
-The spec (`.claude/01-database-setup.md`, which sits in `.claude/` and not in `.claude/specs/`) asks for the SQLite data layer that every later step depends on. `expense-tracker/database/db.py` is only a comment stub right now, and `app.py` never touches a database. When this step is done, the app creates `expense_tracker.db` on startup with a `users` table and an `expenses` table, and seeds it once with a demo user and 8 sample expenses. No routes change.
+The spec (`.claude/specs/01-database-setup.md`) asks for the SQLite data layer that every later step depends on. `expense-tracker/database/db.py` is only a comment stub right now, and `app.py` never touches a database. When this step is done, the app creates `expense_tracker.db` on startup with a `users` table and an `expenses` table, and seeds it once with a demo user and 8 sample expenses. No routes change.
 
 After approval, the first action is to copy this plan to `.claude/plans/01-database-setup.md`, as requested.
 
