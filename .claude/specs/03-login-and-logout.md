@@ -54,7 +54,8 @@ No new dependencies. Flask's `session` and `werkzeug.security.check_password_has
 - `GET /login` for a signed-in user redirects to `url_for("landing")` without rendering the form.
 - Do not add a `next` redirect parameter. Redirect targets are fixed, which rules out open redirects.
 - Do not add a `login_required` decorator or protect any route yet. That belongs to Step 4, when `/profile` becomes a real page.
-- Keep `/register`, `/profile` and the `/expenses/...` routes and their placeholder text unchanged.
+- `/register` (GET and POST) also redirects a signed-in user to `url_for("landing")`. Nothing else in it changes.
+- Keep `/profile` and the `/expenses/...` routes and their placeholder text unchanged.
 
 ## Definition of done
 - [ ] `python app.py` starts without errors, and `GET /login` shows the form as before.
@@ -66,7 +67,7 @@ No new dependencies. Flask's `session` and `werkzeug.security.check_password_has
 - [ ] An unregistered email shows exactly the same "Invalid email or password." message.
 - [ ] Empty or whitespace-only fields (with browser validation bypassed, for example via curl) show "Please enter your email and password."
 - [ ] Refreshing the page after a successful sign-in does not resubmit the form.
-- [ ] Visiting `/login` while signed in redirects to `/`.
+- [ ] Visiting `/login` or `/register` while signed in redirects to `/`.
 - [ ] Clicking "Sign out" redirects to `/login`, which shows "You have been signed out." in the green success box, and the navbar is back to "Sign in" and "Get started".
 - [ ] Refreshing `/login` after signing out does not show the flash message again.
 - [ ] Visiting `/logout` while signed out does not raise an error.
