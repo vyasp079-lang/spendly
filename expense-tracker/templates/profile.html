@@ -33,6 +33,7 @@
         <div class="profile-grid">
             <div class="profile-card">
                 <h2 class="profile-card-title">Transaction history</h2>
+                {% if transactions %}
                 <table class="profile-table">
                     <thead>
                         <tr>
@@ -53,10 +54,14 @@
                         {% endfor %}
                     </tbody>
                 </table>
+                {% else %}
+                <p class="profile-empty">No expenses yet.</p>
+                {% endif %}
             </div>
 
             <div class="profile-card">
                 <h2 class="profile-card-title">Category breakdown</h2>
+                {% if categories %}
                 <ul class="profile-breakdown">
                     {% for cat in categories %}
                     <li class="profile-breakdown-row">
@@ -68,6 +73,9 @@
                     </li>
                     {% endfor %}
                 </ul>
+                {% else %}
+                <p class="profile-empty">Nothing to break down yet.</p>
+                {% endif %}
             </div>
         </div>
 
