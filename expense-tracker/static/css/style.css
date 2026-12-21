@@ -722,6 +722,11 @@ body.modal-open { overflow: hidden; }
     margin-bottom: 1rem;
 }
 
+.profile-empty {
+    font-size: 0.95rem;
+    color: var(--ink-muted);
+}
+
 /* User info card */
 
 .profile-user {

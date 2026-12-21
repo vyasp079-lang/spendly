@@ -1,10 +1,17 @@
 import os
 import sqlite3
+from datetime import date
 
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 
-from database.db import create_user, get_db, get_user_by_email, init_db, seed_db
+from database.db import create_user, get_user_by_email, init_db, seed_db
+from database.queries import (
+    get_category_breakdown,
+    get_recent_transactions,
+    get_summary_stats,
+    get_user_by_id,
+)
 
 app = Flask(__name__)
 # Needed for flash messages. The fallback is for local development only;
@@ -36,6 +43,18 @@ def validate_registration(name, email, password):
         return "An account with that email already exists."
 
     return None
+
+
+def format_rupees(amount):
+    """Format a number as rupees, for example 1850 -> '₹1,850.00'."""
+    return f"₹{amount:,.2f}"
+
+
+def format_date(iso_date):
+    """Format 'YYYY-MM-DD' as '5 Dec 2026' (day without a leading zero)."""
+    d = date.fromisoformat(iso_date)
+    # Built from d.day because %-d and %#d are platform-specific.
+    return f"{d.day} {d.strftime('%b %Y')}"
 
 
 # ------------------------------------------------------------------ #
@@ -117,41 +136,47 @@ def profile():
     if not session.get("user_id"):
         return redirect(url_for("login"))
 
-    # Step 4 is design only: everything below is hardcoded sample data.
-    # Step 5 replaces it with queries for the signed-in user.
-    user = {
-        "name": "Demo User",
-        "email": "demo@spendly.com",
-        "initials": "DU",
-        "member_since": "December 2026",
-    }
+    user_id = session["user_id"]
+
+    user = get_user_by_id(user_id)
+    if user is None:
+        # The session points at a user who no longer exists.
+        session.clear()
+        return redirect(url_for("login"))
+
+    summary = get_summary_stats(user_id)
+    count = summary["transaction_count"]
+    category_count = summary["category_count"]
+
+    if count == 0:
+        count_note = "No expenses yet"
+        top_category = "—"
+        top_note = "Nothing spent yet"
+    else:
+        noun = "category" if category_count == 1 else "categories"
+        count_note = f"Across {category_count} {noun}"
+        top_category = summary["top_category"]
+        top_note = f"{format_rupees(summary['top_category_total'])} spent"
 
     stats = [
-        {"label": "Total spent", "value": "₹5,149.00", "note": "This month"},
-        {"label": "Transactions", "value": "8", "note": "Across 7 categories"},
-        {"label": "Top category", "value": "Bills", "note": "₹1,850.00 spent"},
+        {"label": "Total spent", "value": format_rupees(summary["total_spent"]), "note": "All time"},
+        {"label": "Transactions", "value": str(count), "note": count_note},
+        {"label": "Top category", "value": top_category, "note": top_note},
     ]
 
     transactions = [
-        {"date": "25 Dec 2026", "description": "Gift wrapping", "category": "Other", "amount": "₹200.00"},
-        {"date": "20 Dec 2026", "description": "Dinner with friends", "category": "Food", "amount": "₹280.00"},
-        {"date": "16 Dec 2026", "description": "New kurta", "category": "Shopping", "amount": "₹1,299.00"},
-        {"date": "12 Dec 2026", "description": "Movie tickets", "category": "Entertainment", "amount": "₹350.00"},
-        {"date": "8 Dec 2026", "description": "Pharmacy - medicines", "category": "Health", "amount": "₹600.00"},
-        {"date": "5 Dec 2026", "description": "Electricity bill", "category": "Bills", "amount": "₹1,850.00"},
-        {"date": "3 Dec 2026", "description": "Auto ride to office", "category": "Transport", "amount": "₹120.00"},
-        {"date": "1 Dec 2026", "description": "Weekly groceries", "category": "Food", "amount": "₹450.00"},
+        {
+            "date": format_date(tx["date"]),
+            "description": tx["description"] or "—",
+            "category": tx["category"],
+            "amount": format_rupees(tx["amount"]),
+        }
+        for tx in get_recent_transactions(user_id)
     ]
 
-    # percent is each category's share of the ₹5,149.00 total.
     categories = [
-        {"name": "Bills", "total": "₹1,850.00", "percent": 36},
-        {"name": "Shopping", "total": "₹1,299.00", "percent": 25},
-        {"name": "Food", "total": "₹730.00", "percent": 14},
-        {"name": "Health", "total": "₹600.00", "percent": 12},
-        {"name": "Entertainment", "total": "₹350.00", "percent": 7},
-        {"name": "Other", "total": "₹200.00", "percent": 4},
-        {"name": "Transport", "total": "₹120.00", "percent": 2},
+        {"name": cat["name"], "total": format_rupees(cat["total"]), "percent": cat["percent"]}
+        for cat in get_category_breakdown(user_id)
     ]
 
     return render_template(
