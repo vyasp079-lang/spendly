@@ -10,6 +10,9 @@ from database.db import (
     CATEGORIES,
     create_expense,
     create_user,
+    # Renamed because the view below keeps the name delete_expense, which
+    # the templates' url_for('delete_expense', ...) depends on.
+    delete_expense as delete_expense_row,
     get_user_by_email,
     init_db,
     seed_db,
@@ -168,6 +171,16 @@ def format_date(iso_date):
     d = date.fromisoformat(iso_date)
     # Built from d.day because %-d and %#d are platform-specific.
     return f"{d.day} {d.strftime('%b %Y')}"
+
+
+def format_expense(row):
+    """One expense row as the strings the templates show."""
+    return {
+        "date": format_date(row["date"]),
+        "description": row["description"] or "—",
+        "category": row["category"],
+        "amount": format_rupees(row["amount"]),
+    }
 
 
 def parse_date_filter(date_from, date_to):
@@ -342,13 +355,12 @@ def profile():
 
     transactions = [
         {
+            **format_expense(tx),
             "id": tx["id"],
-            "date": format_date(tx["date"]),
-            "description": tx["description"] or "—",
-            # Names the row for screen readers, where "Edit" alone would not.
+            # Name the row for screen readers, where "Edit" or "Delete"
+            # alone would not.
             "edit_label": f"Edit {tx['description'] or 'expense'}",
-            "category": tx["category"],
-            "amount": format_rupees(tx["amount"]),
+            "delete_label": f"Delete {tx['description'] or 'expense'}",
         }
         for tx in get_recent_transactions(user_id, **applied_dates)
     ]
@@ -445,6 +457,40 @@ def edit_expense(id):
     return redirect(url_for("profile"))
 
 
+@app.route("/expenses/<int:id>/delete", methods=["GET", "POST"])
+def delete_expense(id):
+    if not session.get("user_id"):
+        return redirect(url_for("login"))
+
+    if get_session_user() is None:
+        return redirect(url_for("login"))
+
+    # sqlite3 raises OverflowError for a larger id, which would be a 500.
+    if id > MAX_SQLITE_INTEGER:
+        abort(404)
+
+    # Anything but a POST only shows the confirmation page, because browsers
+    # send the session cookie on cross-site GETs. Testing for POST, not for
+    # GET, matters: Flask also routes HEAD here, and HEAD must not delete.
+    if request.method != "POST":
+        expense = get_expense_by_id(id, session["user_id"])
+        if expense is None:
+            abort(404)
+        return render_template(
+            "delete_expense.html",
+            expense_id=id,
+            expense=format_expense(expense),
+        )
+
+    # Filtered by the session's user, so a missing expense, another user's
+    # expense and a second submit of the same form all end in the same 404.
+    if not delete_expense_row(id, session["user_id"]):
+        abort(404)
+
+    flash("Expense deleted.", "success")
+    return redirect(url_for("profile"))
+
+
 @app.route("/terms")
 def terms():
     return render_template("terms.html")
@@ -453,15 +499,6 @@ def terms():
 @app.route("/privacy")
 def privacy():
     return render_template("privacy.html")
-
-
-# ------------------------------------------------------------------ #
-# Placeholder routes — students will implement these                  #
-# ------------------------------------------------------------------ #
-
-@app.route("/expenses/<int:id>/delete")
-def delete_expense(id):
-    return "Delete expense — coming in Step 9"
 
 
 if __name__ == "__main__":

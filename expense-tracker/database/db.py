@@ -95,6 +95,23 @@ def update_expense(expense_id, user_id, amount, category, date, description=None
         conn.close()
 
 
+def delete_expense(expense_id, user_id):
+    """Delete one of this user's expenses and return True if a row was removed.
+
+    Returns False when no expense has that id and that user_id.
+    """
+    conn = get_db()
+    try:
+        cursor = conn.execute(
+            "DELETE FROM expenses WHERE id = ? AND user_id = ?",
+            (expense_id, user_id),
+        )
+        conn.commit()
+        return cursor.rowcount == 1
+    finally:
+        conn.close()
+
+
 def init_db():
     """Create all tables. Safe to call repeatedly."""
     conn = get_db()

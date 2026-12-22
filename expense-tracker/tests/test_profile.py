@@ -877,8 +877,79 @@ def test_profile_filtered_rows_link_to_their_edit_pages(client):
         assert stored[int(ids[0])]["description"] in row
 
 
-def test_profile_has_no_delete_links_yet(client):
-    """Rules: /expenses/<id>/delete stays a placeholder; no delete link is added yet."""
+# ------------------------------------------------------------------ #
+# Delete expense (Step 9)                                             #
+# ------------------------------------------------------------------ #
+
+DELETE_HREF = r'href="/expenses/(\d+)/delete"'
+
+
+def test_profile_each_transaction_row_links_to_its_own_delete_page(client):
+    """Tests to write: each transaction row links to /expenses/<its id>/delete."""
+    login(client)
+    stored = {row["id"]: row for row in expense_rows()}
+
+    rows = transaction_rows(profile_html(client))
+
+    assert len(rows) == 8
+    linked_ids = []
+    for row in rows:
+        ids = re.findall(DELETE_HREF, row)
+        assert len(ids) == 1
+        # The delete link points at the same expense as the row's edit link.
+        assert re.findall(EDIT_HREF, row) == ids
+        assert stored[int(ids[0])]["description"] in row
+        linked_ids.append(int(ids[0]))
+    assert sorted(linked_ids) == sorted(stored)
+
+
+def test_profile_delete_links_say_delete_and_name_the_expense(client):
+    """Templates: each link reads "Delete" with an aria-label naming the expense."""
+    login(client)
+    stored = {row["id"]: row for row in expense_rows()}
+
+    html = profile_html(client)
+
+    links = re.findall(
+        r'<a\b[^>]*href="/expenses/\d+/delete"[^>]*>.*?</a>', html, re.S
+    )
+    assert len(links) == 8
+    for link in links:
+        expense_id = int(re.search(DELETE_HREF, link).group(1))
+        assert re.search(r">\s*Delete\s*</a>", link)
+        assert 'class="profile-delete-link"' in link
+        assert f'aria-label="Delete {stored[expense_id]["description"]}"' in link
+
+
+def test_profile_delete_link_for_expense_without_description_is_labelled_delete_expense(
+    client,
+):
+    """Templates: the aria-label is "Delete expense" when there is no description."""
+    user_id = login_new_user(client)
+    add_expense(user_id, 450.0, "Health", "2026-01-15", None)
+
+    html = profile_html(client)
+
+    links = re.findall(r'<a\b[^>]*href="/expenses/\d+/delete"[^>]*>', html)
+    assert len(links) == 1
+    assert 'aria-label="Delete expense"' in links[0]
+
+
+def test_profile_for_user_with_no_expenses_has_no_delete_links(client):
+    """Tests to write: a user with no expenses sees no delete links."""
+    login_new_user(client)
+
+    html = profile_html(client)
+
+    assert "No expenses yet." in html
+    assert re.findall(DELETE_HREF, html) == []
+    assert "profile-delete-link" not in html
+
+
+def test_profile_delete_links_are_plain_links_not_forms(client):
+    """Templates: "Delete" is a link to the confirmation page, not a form."""
     login(client)
 
-    assert not re.search(r'href="/expenses/\d+/delete"', profile_html(client))
+    html = profile_html(client)
+
+    assert not re.search(r'<form\b[^>]*action="/expenses/\d+/delete"', html)
