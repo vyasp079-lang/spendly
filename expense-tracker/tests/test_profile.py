@@ -766,3 +766,17 @@ def test_profile_filter_keeps_applied_dates_out_of_other_users_view(client):
     assert f'value="{day(5)}"' not in html
     assert f'value="{day(16)}"' not in html
     assert clear_links(html) == []
+
+
+# ------------------------------------------------------------------ #
+# Add expense (Step 7)                                                #
+# ------------------------------------------------------------------ #
+
+def test_profile_links_to_the_add_expense_form(client):
+    """Definition of done: the profile shows an "Add expense" link to /expenses/add."""
+    login(client)
+
+    html = profile_html(client)
+
+    links = re.findall(r'<a\b[^>]*href="/expenses/add"[^>]*>(.*?)</a>', html, re.S)
+    assert any("Add expense" in text for text in links)

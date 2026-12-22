@@ -16,6 +16,24 @@ db.DB_PATH = os.path.join(tempfile.mkdtemp(prefix="spendly-tests-"), "import.db"
 from app import app as flask_app  # noqa: E402
 
 
+def expense_rows(user_id=None):
+    """Every expenses row, or only one user's, as dicts in id order.
+
+    A plain helper, not a fixture: test modules import it from conftest.
+    """
+    conn = db.get_db()
+    try:
+        if user_id is None:
+            rows = conn.execute("SELECT * FROM expenses ORDER BY id").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM expenses WHERE user_id = ? ORDER BY id", (user_id,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
 @pytest.fixture(autouse=True)
 def test_db(tmp_path, monkeypatch):
     """Give every test its own freshly seeded database file."""

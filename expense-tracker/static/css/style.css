@@ -508,9 +508,10 @@ body.modal-open { overflow: hidden; }
     margin-bottom: 1.5rem;
 }
 
-/* Shared with the profile page's date filter error. */
+/* Shared with the profile page's date filter error and the add-expense form error. */
 .auth-error,
-.profile-filter-error {
+.profile-filter-error,
+.expense-error {
     background: var(--danger-light);
     color: var(--danger);
     border-radius: var(--radius-sm);
@@ -695,7 +696,50 @@ body.modal-open { overflow: hidden; }
     margin: 0 auto;
 }
 
-.profile-header { margin-bottom: 2rem; }
+.profile-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
+.profile-add-link {
+    padding: 0.6rem 1.25rem;
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: var(--radius-sm);
+    font-size: 0.95rem;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 0.2s;
+}
+
+.profile-add-link:hover { background: var(--accent); }
+
+.profile-add-link:focus-visible,
+.profile-empty-link:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.profile-flash {
+    background: var(--accent-light);
+    color: var(--accent);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    margin-bottom: 1.5rem;
+}
+
+.profile-empty-link {
+    color: var(--accent);
+    font-weight: 500;
+    text-decoration: underline;
+}
 
 .profile-title {
     font-family: var(--font-display);
@@ -1031,6 +1075,74 @@ body.modal-open { overflow: hidden; }
     .profile-card { padding: 1.25rem; }
     .profile-stats { grid-template-columns: 1fr; gap: 1rem; }
     .profile-table .profile-col-date { display: none; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Add expense page                                                    */
+/* ------------------------------------------------------------------ */
+
+.expense-section { padding: 3rem 2rem 4rem; }
+
+.expense-container {
+    max-width: 520px;
+    margin: 0 auto;
+}
+
+.expense-header { margin-bottom: 1.5rem; }
+
+.expense-title {
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 4vw, 2.5rem);
+    font-weight: 400;
+    color: var(--ink);
+    line-height: 1.15;
+    margin-bottom: 0.4rem;
+}
+
+.expense-subtitle {
+    font-size: 0.95rem;
+    color: var(--ink-muted);
+}
+
+.expense-card {
+    background: var(--paper-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 2rem;
+}
+
+/* The danger-box colours and padding are shared with .auth-error above. */
+.expense-error {
+    border: 1px solid var(--danger);
+    margin-bottom: 1.25rem;
+}
+
+/* A select ignores the height its padding implies in some browsers. */
+.expense-card select.form-input { min-height: 2.6rem; }
+
+.expense-form-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+}
+
+.expense-cancel {
+    font-size: 0.9rem;
+    color: var(--ink-muted);
+    text-decoration: underline;
+}
+
+.expense-cancel:hover { color: var(--accent); }
+
+.expense-cancel:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+    .expense-section { padding: 2rem 1rem 3rem; }
+    .expense-card { padding: 1.5rem; }
 }
 
 /* ------------------------------------------------------------------ */
