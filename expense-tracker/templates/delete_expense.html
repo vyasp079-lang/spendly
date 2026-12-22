@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Delete expense — Spendly{% endblock %}
+
+{% block content %}
+<section class="expense-section">
+    <div class="expense-container">
+
+        <header class="expense-header">
+            <h1 class="expense-title">Delete expense</h1>
+            <p class="expense-subtitle">This cannot be undone.</p>
+        </header>
+
+        <div class="expense-card">
+            <dl class="expense-summary">
+                <div class="expense-summary-row">
+                    <dt>Date</dt>
+                    <dd>{{ expense.date }}</dd>
+                </div>
+                <div class="expense-summary-row">
+                    <dt>Description</dt>
+                    <dd>{{ expense.description }}</dd>
+                </div>
+                <div class="expense-summary-row">
+                    <dt>Category</dt>
+                    <dd>{{ expense.category }}</dd>
+                </div>
+                <div class="expense-summary-row">
+                    <dt>Amount</dt>
+                    <dd>{{ expense.amount }}</dd>
+                </div>
+            </dl>
+
+            <form method="post" action="{{ url_for('delete_expense', id=expense_id) }}">
+                <div class="expense-form-actions">
+                    <button type="submit" class="btn-submit expense-delete-button">Delete expense</button>
+                    <a class="expense-cancel" href="{{ url_for('profile') }}">Cancel</a>
+                </div>
+            </form>
+        </div>
+
+    </div>
+</section>
+{% endblock %}

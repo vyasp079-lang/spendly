@@ -777,20 +777,6 @@ def test_in_this_period_empty_state_has_no_extra_link_to_the_form(client):
 
 
 # ------------------------------------------------------------------ #
-# Step 9 is still a placeholder (edit was built in Step 8)            #
-# ------------------------------------------------------------------ #
-
-def test_delete_still_returns_its_placeholder_text(client):
-    """Delete still returns its placeholder text."""
-    login(client)
-
-    response = client.get("/expenses/1/delete")
-
-    assert response.status_code == 200
-    assert "coming in Step 9" in response.get_data(as_text=True)
-
-
-# ------------------------------------------------------------------ #
 # validate_expense() called directly                                  #
 # ------------------------------------------------------------------ #
 

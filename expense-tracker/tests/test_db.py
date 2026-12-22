@@ -1,9 +1,10 @@
-"""Unit tests for database.db.create_expense() (Step 7) and update_expense() (Step 8)."""
+"""Unit tests for database.db: create_expense() (Step 7), update_expense() (Step 8)
+and delete_expense() (Step 9)."""
 
 import pytest
 
 from conftest import expense_rows
-from database.db import create_expense, get_db, update_expense
+from database.db import create_expense, delete_expense, get_db, update_expense
 from database.queries import get_recent_transactions, get_summary_stats
 
 
@@ -214,3 +215,90 @@ def test_updated_amount_is_counted_by_summary_stats(seed_user_id):
     stats = get_summary_stats(seed_user_id)
     assert stats["total_spent"] == pytest.approx(5299.0)
     assert stats["transaction_count"] == 8
+
+
+# ------------------------------------------------------------------ #
+# delete_expense() (Step 9: Delete Expense)                           #
+# ------------------------------------------------------------------ #
+
+
+def user_rows():
+    conn = get_db()
+    try:
+        rows = conn.execute("SELECT * FROM users ORDER BY id").fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def test_delete_expense_returns_true_and_removes_the_row(seed_user_id):
+    """Tests to write: delete_expense() returns True and the row is gone."""
+    target = seed_expense("Electricity bill")
+
+    result = delete_expense(target["id"], seed_user_id)
+
+    assert result is True
+    assert expense_by_id(target["id"]) is None
+    assert len(expense_rows(seed_user_id)) == 7
+
+
+def test_delete_expense_with_another_users_id_returns_false_and_keeps_the_row(
+    empty_user_id,
+):
+    """Tests to write: another user's id returns False and leaves the row in place."""
+    target = seed_expense("Electricity bill")
+    all_before = expense_rows()
+
+    result = delete_expense(target["id"], empty_user_id)
+
+    assert result is False
+    assert expense_by_id(target["id"]) == target
+    assert expense_rows() == all_before
+
+
+def test_delete_expense_with_unknown_id_returns_false(seed_user_id):
+    """Tests to write: an id that does not exist returns False."""
+    all_before = expense_rows()
+
+    result = delete_expense(99999, seed_user_id)
+
+    assert result is False
+    assert expense_rows() == all_before
+
+
+def test_delete_expense_leaves_other_rows_and_users_unchanged(
+    seed_user_id, empty_user_id
+):
+    """Tests to write: deleting one expense leaves every other row, and users, unchanged."""
+    other_users_id = create_expense(
+        empty_user_id, 75.0, "Food", "2026-01-15", "Cutting chai"
+    )
+    target = seed_expense("Electricity bill")
+    others_before = [row for row in expense_rows() if row["id"] != target["id"]]
+    users_before = user_rows()
+
+    assert delete_expense(target["id"], seed_user_id) is True
+
+    assert expense_rows() == others_before
+    assert user_rows() == users_before
+    assert expense_by_id(other_users_id)["user_id"] == empty_user_id
+
+
+def test_delete_expense_twice_returns_true_then_false(seed_user_id):
+    """Tests to write: deleting the same expense twice returns True, then False."""
+    target = seed_expense("Electricity bill")
+
+    assert delete_expense(target["id"], seed_user_id) is True
+    assert delete_expense(target["id"], seed_user_id) is False
+    assert len(expense_rows(seed_user_id)) == 7
+
+
+def test_deleted_expense_is_no_longer_counted_by_summary_stats(seed_user_id):
+    """Definition of done: deleting ₹1,850.00 gives ₹3,299.00 over 7 transactions."""
+    target = seed_expense("Electricity bill")
+
+    delete_expense(target["id"], seed_user_id)
+
+    stats = get_summary_stats(seed_user_id)
+    assert stats["total_spent"] == pytest.approx(3299.0)
+    assert stats["transaction_count"] == 7
