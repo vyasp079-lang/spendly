@@ -88,7 +88,9 @@ def test_db(tmp_path, monkeypatch):
 @pytest.fixture
 def app():
     """The Flask app, as pytest-flask expects it (it supplies `client`)."""
-    flask_app.config.update(TESTING=True)
+    # CSRF is off by default so tests can post forms directly; test_csrf.py
+    # turns it back on.
+    flask_app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
     return flask_app
 
 

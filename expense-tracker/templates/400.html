@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Request not accepted — Spendly{% endblock %}
+
+{% block content %}
+<section class="error-section">
+    <div class="error-container">
+        <h1 class="error-title">Request not accepted</h1>
+        <p class="error-text">The form had expired or was not sent from Spendly. Please go back, reload the page and try again.</p>
+        <div class="error-actions">
+            <a class="error-link" href="{{ url_for('landing') }}">Back to home</a>
+        </div>
+    </div>
+</section>
+{% endblock %}

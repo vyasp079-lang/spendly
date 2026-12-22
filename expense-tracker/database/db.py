@@ -4,8 +4,9 @@ from datetime import date
 
 from werkzeug.security import generate_password_hash
 
-# SQLite file lives in the expense-tracker/ folder (gitignored).
-DB_PATH = os.path.join(
+# SQLite file lives in the expense-tracker/ folder (gitignored) unless
+# DATABASE_PATH names another place, for example a host's persistent disk.
+DB_PATH = os.environ.get("DATABASE_PATH") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "expense_tracker.db",
 )

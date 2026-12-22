@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Page not found — Spendly{% endblock %}
+
+{% block content %}
+<section class="error-section">
+    <div class="error-container">
+        <h1 class="error-title">Page not found</h1>
+        <p class="error-text">This page does not exist, or it is not yours to see.</p>
+        <div class="error-actions">
+            <a class="error-link" href="{{ url_for('landing') }}">Back to home</a>
+            {% if session.get('user_id') %}
+            <a class="error-link" href="{{ url_for('profile') }}">Go to your profile</a>
+            {% endif %}
+        </div>
+    </div>
+</section>
+{% endblock %}
