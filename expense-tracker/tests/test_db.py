@@ -1,9 +1,9 @@
-"""Unit tests for database.db.create_expense() (Step 7: Add Expense)."""
+"""Unit tests for database.db.create_expense() (Step 7) and update_expense() (Step 8)."""
 
 import pytest
 
 from conftest import expense_rows
-from database.db import create_expense, get_db
+from database.db import create_expense, get_db, update_expense
 from database.queries import get_recent_transactions, get_summary_stats
 
 
@@ -113,3 +113,104 @@ def test_new_expense_is_not_listed_or_counted_for_another_user(
 
     assert get_recent_transactions(empty_user_id) == []
     assert get_summary_stats(empty_user_id)["transaction_count"] == 0
+
+
+# ------------------------------------------------------------------ #
+# update_expense() (Step 8: Edit Expense)                             #
+# ------------------------------------------------------------------ #
+
+
+def seed_expense(description):
+    """The one seeded expense with this description (ids are never hardcoded)."""
+    rows = [row for row in expense_rows() if row["description"] == description]
+    assert len(rows) == 1
+    return rows[0]
+
+
+def test_update_expense_returns_true_and_stores_the_new_values(seed_user_id):
+    """Tests to write: returns True; new values stored; id, user_id, created_at unchanged."""
+    before = seed_expense("Electricity bill")
+
+    result = update_expense(
+        before["id"], seed_user_id, 2000.0, "Food", "2026-01-15", "Diwali sweets"
+    )
+
+    assert result is True
+    after = expense_by_id(before["id"])
+    assert after["amount"] == pytest.approx(2000.0)
+    assert after["category"] == "Food"
+    assert after["date"] == "2026-01-15"
+    assert after["description"] == "Diwali sweets"
+    assert after["id"] == before["id"]
+    assert after["user_id"] == before["user_id"] == seed_user_id
+    assert after["created_at"] == before["created_at"]
+
+
+def test_update_expense_without_description_stores_null(seed_user_id):
+    """Tests to write: update_expense() without a description stores NULL."""
+    before = seed_expense("Electricity bill")
+
+    result = update_expense(before["id"], seed_user_id, 1850.0, "Bills", "2026-01-15")
+
+    assert result is True
+    assert expense_by_id(before["id"])["description"] is None
+
+
+def test_update_expense_with_another_users_id_returns_false_and_changes_nothing(
+    empty_user_id,
+):
+    """Tests to write: another user's id returns False and leaves the row unchanged."""
+    before = seed_expense("Electricity bill")
+    all_before = expense_rows()
+
+    result = update_expense(
+        before["id"], empty_user_id, 1.0, "Other", "2026-01-15", "Not mine"
+    )
+
+    assert result is False
+    assert expense_by_id(before["id"]) == before
+    assert expense_rows() == all_before
+    assert expense_rows(empty_user_id) == []
+
+
+def test_update_expense_with_unknown_id_returns_false(seed_user_id):
+    """Tests to write: an id that does not exist returns False."""
+    all_before = expense_rows()
+
+    result = update_expense(
+        99999, seed_user_id, 500.0, "Food", "2026-01-15", "Thali"
+    )
+
+    assert result is False
+    assert expense_rows() == all_before
+
+
+def test_update_expense_leaves_every_other_row_unchanged(seed_user_id, empty_user_id):
+    """Tests to write: updating one expense leaves every other row unchanged."""
+    other_users_id = create_expense(
+        empty_user_id, 75.0, "Food", "2026-01-15", "Cutting chai"
+    )
+    target = seed_expense("Electricity bill")
+    others_before = [row for row in expense_rows() if row["id"] != target["id"]]
+
+    assert update_expense(
+        target["id"], seed_user_id, 2000.0, "Bills", "2026-01-15", "Electricity bill"
+    ) is True
+
+    rows = expense_rows()
+    assert [row for row in rows if row["id"] != target["id"]] == others_before
+    assert len(rows) == len(others_before) + 1
+    assert expense_by_id(other_users_id)["user_id"] == empty_user_id
+
+
+def test_updated_amount_is_counted_by_summary_stats(seed_user_id):
+    """Definition of done: ₹1,850.00 to ₹2,000.00 gives ₹5,299.00 over 8 transactions."""
+    target = seed_expense("Electricity bill")
+
+    update_expense(
+        target["id"], seed_user_id, 2000.0, "Bills", target["date"], "Electricity bill"
+    )
+
+    stats = get_summary_stats(seed_user_id)
+    assert stats["total_spent"] == pytest.approx(5299.0)
+    assert stats["transaction_count"] == 8

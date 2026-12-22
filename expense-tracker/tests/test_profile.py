@@ -1,24 +1,7 @@
 from datetime import date
 
-from database.db import create_user, get_db
-
-
-def login(client, email="demo@spendly.com", password="demo123"):
-    """Sign in through the real login form."""
-    return client.post("/login", data={"email": email, "password": password})
-
-
-def login_new_user(client):
-    """Register-equivalent: create a second user with no expenses and sign in."""
-    user_id = create_user("Asha Rao", "asha@example.com", "password123")
-    login(client, "asha@example.com", "password123")
-    return user_id
-
-
-def profile_html(client):
-    response = client.get("/profile")
-    assert response.status_code == 200
-    return response.get_data(as_text=True)
+from conftest import expense_rows, login, login_new_user, profile_html
+from database.db import get_db
 
 
 def test_profile_redirects_to_login_when_signed_out(client):
@@ -780,3 +763,122 @@ def test_profile_links_to_the_add_expense_form(client):
 
     links = re.findall(r'<a\b[^>]*href="/expenses/add"[^>]*>(.*?)</a>', html, re.S)
     assert any("Add expense" in text for text in links)
+
+
+# ------------------------------------------------------------------ #
+# Edit expense (Step 8)                                               #
+# ------------------------------------------------------------------ #
+
+EDIT_HREF = r'href="/expenses/(\d+)/edit"'
+
+
+def transaction_rows(html):
+    """The transaction table's body rows (each one holds a category badge)."""
+    return [
+        row
+        for row in re.findall(r"<tr\b.*?</tr>", html, re.S)
+        if '<span class="profile-badge ' in row
+    ]
+
+
+def test_profile_each_transaction_row_links_to_its_own_edit_page(client):
+    """Tests to write: each transaction row links to /expenses/<its id>/edit."""
+    login(client)
+    stored = {row["id"]: row for row in expense_rows()}
+
+    rows = transaction_rows(profile_html(client))
+
+    assert len(rows) == 8
+    linked_ids = []
+    for row in rows:
+        ids = re.findall(EDIT_HREF, row)
+        assert len(ids) == 1
+        expense_id = int(ids[0])
+        linked_ids.append(expense_id)
+        # The link's id is the id of the expense shown in that same row.
+        assert stored[expense_id]["description"] in row
+    assert sorted(linked_ids) == sorted(stored)
+
+
+def test_profile_edit_links_say_edit_and_name_the_expense(client):
+    """Templates: each link reads "Edit" with an aria-label naming the expense."""
+    login(client)
+    stored = {row["id"]: row for row in expense_rows()}
+
+    html = profile_html(client)
+
+    links = re.findall(r'<a\b[^>]*href="/expenses/\d+/edit"[^>]*>.*?</a>', html, re.S)
+    assert len(links) == 8
+    for link in links:
+        expense_id = int(re.search(EDIT_HREF, link).group(1))
+        assert re.search(r">\s*Edit\s*</a>", link)
+        assert 'class="profile-edit-link"' in link
+        assert f'aria-label="Edit {stored[expense_id]["description"]}"' in link
+
+
+def test_profile_edit_link_for_expense_without_description_is_labelled_edit_expense(
+    client,
+):
+    """Templates: the aria-label is "Edit expense" when there is no description."""
+    user_id = login_new_user(client)
+    add_expense(user_id, 450.0, "Health", "2026-01-15", None)
+
+    html = profile_html(client)
+
+    links = re.findall(r'<a\b[^>]*href="/expenses/\d+/edit"[^>]*>', html)
+    assert len(links) == 1
+    assert 'aria-label="Edit expense"' in links[0]
+
+
+def test_profile_table_has_an_actions_column_header(client):
+    """Templates: the table's last column has the (visually hidden) header "Actions"."""
+    login(client)
+
+    html = profile_html(client)
+
+    headers = re.findall(r"<th\b[^>]*>(.*?)</th>", html, re.S)
+    assert headers
+    assert re.sub(r"<[^>]+>", "", headers[-1]).strip() == "Actions"
+
+
+def test_profile_for_user_with_no_expenses_has_no_edit_links(client):
+    """Tests to write: a user with no expenses sees no edit links."""
+    login_new_user(client)
+
+    html = profile_html(client)
+
+    assert "No expenses yet." in html
+    assert re.findall(EDIT_HREF, html) == []
+    assert "profile-edit-link" not in html
+
+
+def test_profile_never_links_to_another_users_expenses(client):
+    """Rules: a user only gets edit links for their own expenses."""
+    user_id = login_new_user(client)
+    add_expense(user_id, 75.0, "Food", "2026-01-15", "Evening chai")
+    own_ids = [row["id"] for row in expense_rows(user_id)]
+
+    html = profile_html(client)
+
+    assert [int(i) for i in re.findall(EDIT_HREF, html)] == own_ids
+
+
+def test_profile_filtered_rows_link_to_their_edit_pages(client):
+    """Templates: every row of the transaction table holds its edit link."""
+    login(client)
+    stored = {row["id"]: row for row in expense_rows()}
+
+    rows = transaction_rows(filtered_html(client, date_from=day(5), date_to=day(16)))
+
+    assert len(rows) == 4
+    for row in rows:
+        ids = re.findall(EDIT_HREF, row)
+        assert len(ids) == 1
+        assert stored[int(ids[0])]["description"] in row
+
+
+def test_profile_has_no_delete_links_yet(client):
+    """Rules: /expenses/<id>/delete stays a placeholder; no delete link is added yet."""
+    login(client)
+
+    assert not re.search(r'href="/expenses/\d+/delete"', profile_html(client))
