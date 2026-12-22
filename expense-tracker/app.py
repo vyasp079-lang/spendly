@@ -1,11 +1,19 @@
 import os
 import sqlite3
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 
-from database.db import create_user, get_user_by_email, init_db, seed_db
+from database.db import (
+    CATEGORIES,
+    create_expense,
+    create_user,
+    get_user_by_email,
+    init_db,
+    seed_db,
+)
 from database.queries import (
     get_category_breakdown,
     get_recent_transactions,
@@ -17,6 +25,9 @@ app = Flask(__name__)
 # Needed for flash messages. The fallback is for local development only;
 # set SECRET_KEY in the environment for any real deployment.
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
+# Ask browsers not to send the session cookie on cross-site POSTs. This
+# narrows CSRF but does not replace a CSRF token.
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 with app.app_context():
     init_db()
@@ -43,6 +54,92 @@ def validate_registration(name, email, password):
         return "An account with that email already exists."
 
     return None
+
+
+MAX_EXPENSE_AMOUNT = Decimal("10000000")
+MAX_DESCRIPTION_LENGTH = 200
+
+
+def validate_expense(amount, category, date_text, description):
+    """Check the add-expense form.
+
+    Returns (cleaned, error): a dict of values ready to save and None, or
+    None and the first error message.
+    """
+    amount = (amount or "").strip()
+    category = (category or "").strip()
+    date_text = (date_text or "").strip()
+    description = (description or "").strip()
+
+    if not amount or not category or not date_text:
+        return None, "Please fill in the amount, category and date."
+
+    # Decimal keeps the finite and two-decimal checks exact; float("nan")
+    # and float("inf") would otherwise parse without complaint.
+    try:
+        value = Decimal(amount)
+    except InvalidOperation:
+        value = None
+    if value is None or not value.is_finite() or value <= 0:
+        return None, "Please enter an amount greater than zero."
+    try:
+        too_precise = value != value.quantize(Decimal("0.01"))
+    except InvalidOperation:
+        # Too many digits to quantize (for example 1e40): caught as too large below.
+        too_precise = False
+    if too_precise:
+        return None, "Amounts can have at most two decimal places."
+    if value > MAX_EXPENSE_AMOUNT:
+        return None, "That amount is too large."
+
+    if category not in CATEGORIES:
+        return None, "Please choose a category from the list."
+
+    try:
+        spent_on = date.fromisoformat(date_text)
+    except ValueError:
+        return None, "Please enter a valid date."
+    if spent_on > date.today():
+        return None, "The date cannot be in the future."
+
+    if len(description) > MAX_DESCRIPTION_LENGTH:
+        return (
+            None,
+            f"Descriptions can be at most {MAX_DESCRIPTION_LENGTH} characters.",
+        )
+
+    cleaned = {
+        "amount": float(value),
+        "category": category,
+        "date": spent_on.isoformat(),
+        # NULL rather than '', so the profile page shows "—".
+        "description": description or None,
+    }
+    return cleaned, None
+
+
+def get_session_user():
+    """Return the signed-in user, or None when the session's user is gone.
+
+    Call it after the session.get("user_id") check. A session that points
+    at a user who no longer exists is cleared.
+    """
+    user = get_user_by_id(session["user_id"])
+    if user is None:
+        session.clear()
+    return user
+
+
+def render_expense_form(form, error=None):
+    """Render the add-expense form with the values to show in its fields."""
+    return render_template(
+        "add_expense.html",
+        categories=CATEGORIES,
+        today=date.today().isoformat(),
+        max_description=MAX_DESCRIPTION_LENGTH,
+        form=form,
+        error=error,
+    )
 
 
 def format_rupees(amount):
@@ -186,13 +283,11 @@ def profile():
     if not session.get("user_id"):
         return redirect(url_for("login"))
 
-    user_id = session["user_id"]
-
-    user = get_user_by_id(user_id)
+    user = get_session_user()
     if user is None:
-        # The session points at a user who no longer exists.
-        session.clear()
         return redirect(url_for("login"))
+
+    user_id = session["user_id"]
 
     date_from, date_to, filter_error = parse_date_filter(
         request.args.get("date_from"), request.args.get("date_to")
@@ -257,6 +352,37 @@ def profile():
     )
 
 
+@app.route("/expenses/add", methods=["GET", "POST"])
+def add_expense():
+    if not session.get("user_id"):
+        return redirect(url_for("login"))
+
+    if get_session_user() is None:
+        return redirect(url_for("login"))
+
+    if request.method == "GET":
+        today = date.today().isoformat()
+        return render_expense_form(
+            {"amount": "", "category": "", "date": today, "description": ""}
+        )
+
+    # user_id is never read from the form: the expense belongs to the session's user.
+    form = {
+        field: request.form.get(field, "").strip()
+        for field in ("amount", "category", "date", "description")
+    }
+    cleaned, error = validate_expense(
+        form["amount"], form["category"], form["date"], form["description"]
+    )
+
+    if error:
+        return render_expense_form(form, error)
+
+    create_expense(session["user_id"], **cleaned)
+    flash("Expense added.", "success")
+    return redirect(url_for("profile"))
+
+
 @app.route("/terms")
 def terms():
     return render_template("terms.html")
@@ -270,11 +396,6 @@ def privacy():
 # ------------------------------------------------------------------ #
 # Placeholder routes — students will implement these                  #
 # ------------------------------------------------------------------ #
-
-@app.route("/expenses/add")
-def add_expense():
-    return "Add expense — coming in Step 7"
-
 
 @app.route("/expenses/<int:id>/edit")
 def edit_expense(id):
