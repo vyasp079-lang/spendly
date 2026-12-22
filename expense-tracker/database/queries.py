@@ -104,7 +104,7 @@ def get_recent_transactions(user_id, limit=10, date_from=None, date_to=None):
     conn = get_db()
     try:
         rows = conn.execute(
-            "SELECT date, description, category, amount FROM expenses "
+            "SELECT id, date, description, category, amount FROM expenses "
             "WHERE user_id = ?" + date_clause + " "
             "ORDER BY date DESC, id DESC LIMIT ?",
             (user_id, *date_params, limit),
@@ -114,6 +114,7 @@ def get_recent_transactions(user_id, limit=10, date_from=None, date_to=None):
 
     return [
         {
+            "id": row["id"],
             "date": row["date"],
             "description": row["description"],
             "category": row["category"],
@@ -121,6 +122,34 @@ def get_recent_transactions(user_id, limit=10, date_from=None, date_to=None):
         }
         for row in rows
     ]
+
+
+def get_expense_by_id(expense_id, user_id):
+    """Return one of the user's expenses as a dict, or None.
+
+    None covers both an id that does not exist and an expense that belongs
+    to another user, so callers cannot tell the two apart.
+    """
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT id, amount, category, date, description FROM expenses "
+            "WHERE id = ? AND user_id = ?",
+            (expense_id, user_id),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if row is None:
+        return None
+
+    return {
+        "id": row["id"],
+        "amount": row["amount"],
+        "category": row["category"],
+        "date": row["date"],
+        "description": row["description"],
+    }
 
 
 def get_category_breakdown(user_id, date_from=None, date_to=None):

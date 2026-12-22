@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import tempfile
 
@@ -32,6 +33,48 @@ def expense_rows(user_id=None):
         return [dict(row) for row in rows]
     finally:
         conn.close()
+
+
+# Plain helpers shared by the route tests; like expense_rows(), test modules
+# import them from conftest.
+
+def login(client, email="demo@spendly.com", password="demo123"):
+    """Sign in through the real login form."""
+    return client.post("/login", data={"email": email, "password": password})
+
+
+def login_new_user(client):
+    """Create a second user with no expenses and sign in as them."""
+    user_id = db.create_user("Asha Rao", "asha@example.com", "password123")
+    login(client, "asha@example.com", "password123")
+    return user_id
+
+
+def profile_html(client):
+    response = client.get("/profile")
+    assert response.status_code == 200
+    return response.get_data(as_text=True)
+
+
+def field_tag(html, name):
+    """The opening tag of the form control with this name."""
+    match = re.search(rf'<(?:input|select)\b[^>]*name="{name}"[^>]*>', html)
+    assert match is not None, f"no form field named {name!r}"
+    return match.group(0)
+
+
+def option_attrs(html, category):
+    """Attributes of the <option> whose visible text is this category."""
+    match = re.search(
+        rf"<option\b([^>]*)>\s*{re.escape(category)}\s*</option>", html
+    )
+    assert match is not None, f"no <option> for {category!r}"
+    return match.group(1)
+
+
+def assert_redirects_to(response, path):
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith(path)
 
 
 @pytest.fixture(autouse=True)

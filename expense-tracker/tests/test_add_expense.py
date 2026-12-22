@@ -5,8 +5,16 @@ from datetime import date, timedelta
 
 import pytest
 
-from conftest import expense_rows
-from database.db import CATEGORIES, create_user
+from conftest import (
+    assert_redirects_to,
+    expense_rows,
+    field_tag,
+    login,
+    login_new_user,
+    option_attrs,
+    profile_html,
+)
+from database.db import CATEGORIES
 
 MSG_MISSING = "Please fill in the amount, category and date."
 MSG_AMOUNT = "Please enter an amount greater than zero."
@@ -53,18 +61,6 @@ def tomorrow():
     return (date.today() + timedelta(days=1)).isoformat()
 
 
-def login(client, email="demo@spendly.com", password="demo123"):
-    """Sign in through the real login form."""
-    return client.post("/login", data={"email": email, "password": password})
-
-
-def login_new_user(client):
-    """Create a second user with no expenses and sign in as them."""
-    user_id = create_user("Asha Rao", "asha@example.com", "password123")
-    login(client, "asha@example.com", "password123")
-    return user_id
-
-
 def valid_form(**overrides):
     """The spec's example expense: ₹250.50 of Food today, "Lunch at office"."""
     form = {
@@ -84,30 +80,8 @@ def post_expense(client, **overrides):
     return client.post("/expenses/add", data=valid_form(**overrides))
 
 
-def profile_html(client):
-    response = client.get("/profile")
-    assert response.status_code == 200
-    return response.get_data(as_text=True)
-
-
 def expense_count():
     return len(expense_rows())
-
-
-def field_tag(html, name):
-    """The opening tag of the form control with this name."""
-    match = re.search(rf'<(?:input|select)\b[^>]*name="{name}"[^>]*>', html)
-    assert match is not None, f"no form field named {name!r}"
-    return match.group(0)
-
-
-def option_attrs(html, category):
-    """Attributes of the <option> whose visible text is this category."""
-    match = re.search(
-        rf"<option\b([^>]*)>\s*{re.escape(category)}\s*</option>", html
-    )
-    assert match is not None, f"no <option> for {category!r}"
-    return match.group(1)
 
 
 def add_form_index(html):
@@ -115,11 +89,6 @@ def add_form_index(html):
     match = re.search(r'<form\b[^>]*action="/expenses/add"[^>]*>', html)
     assert match is not None
     return match.start()
-
-
-def assert_redirects_to(response, path):
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith(path)
 
 
 # ------------------------------------------------------------------ #
@@ -808,21 +777,17 @@ def test_in_this_period_empty_state_has_no_extra_link_to_the_form(client):
 
 
 # ------------------------------------------------------------------ #
-# Steps 8 and 9 are still placeholders                                #
+# Step 9 is still a placeholder (edit was built in Step 8)            #
 # ------------------------------------------------------------------ #
 
-@pytest.mark.parametrize(
-    "url, step",
-    [("/expenses/1/edit", "Step 8"), ("/expenses/1/delete", "Step 9")],
-)
-def test_edit_and_delete_still_return_their_placeholder_text(client, url, step):
-    """Definition of done: edit and delete still return their placeholder text."""
+def test_delete_still_returns_its_placeholder_text(client):
+    """Delete still returns its placeholder text."""
     login(client)
 
-    response = client.get(url)
+    response = client.get("/expenses/1/delete")
 
     assert response.status_code == 200
-    assert f"coming in {step}" in response.get_data(as_text=True)
+    assert "coming in Step 9" in response.get_data(as_text=True)
 
 
 # ------------------------------------------------------------------ #

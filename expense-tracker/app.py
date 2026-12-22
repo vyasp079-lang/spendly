@@ -3,7 +3,7 @@ import sqlite3
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from flask import Flask, flash, redirect, render_template, request, session, url_for
+from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 
 from database.db import (
@@ -13,9 +13,11 @@ from database.db import (
     get_user_by_email,
     init_db,
     seed_db,
+    update_expense,
 )
 from database.queries import (
     get_category_breakdown,
+    get_expense_by_id,
     get_recent_transactions,
     get_summary_stats,
     get_user_by_id,
@@ -58,10 +60,12 @@ def validate_registration(name, email, password):
 
 MAX_EXPENSE_AMOUNT = Decimal("10000000")
 MAX_DESCRIPTION_LENGTH = 200
+# The largest integer SQLite can store; a bigger id cannot match any row.
+MAX_SQLITE_INTEGER = 2**63 - 1
 
 
 def validate_expense(amount, category, date_text, description):
-    """Check the add-expense form.
+    """Check the add-expense and edit-expense forms.
 
     Returns (cleaned, error): a dict of values ready to save and None, or
     None and the first error message.
@@ -130,10 +134,22 @@ def get_session_user():
     return user
 
 
-def render_expense_form(form, error=None):
-    """Render the add-expense form with the values to show in its fields."""
+def read_expense_form():
+    """Return the expense form's fields as typed, with outer spaces removed."""
+    return {
+        field: request.form.get(field, "").strip()
+        for field in ("amount", "category", "date", "description")
+    }
+
+
+def render_expense_form(form, error=None, template="add_expense.html", expense_id=None):
+    """Render the add- or edit-expense form with the values to show in its fields.
+
+    The edit form also needs expense_id, to build the URL it posts to.
+    """
     return render_template(
-        "add_expense.html",
+        template,
+        expense_id=expense_id,
         categories=CATEGORIES,
         today=date.today().isoformat(),
         max_description=MAX_DESCRIPTION_LENGTH,
@@ -326,8 +342,11 @@ def profile():
 
     transactions = [
         {
+            "id": tx["id"],
             "date": format_date(tx["date"]),
             "description": tx["description"] or "—",
+            # Names the row for screen readers, where "Edit" alone would not.
+            "edit_label": f"Edit {tx['description'] or 'expense'}",
             "category": tx["category"],
             "amount": format_rupees(tx["amount"]),
         }
@@ -367,10 +386,7 @@ def add_expense():
         )
 
     # user_id is never read from the form: the expense belongs to the session's user.
-    form = {
-        field: request.form.get(field, "").strip()
-        for field in ("amount", "category", "date", "description")
-    }
+    form = read_expense_form()
     cleaned, error = validate_expense(
         form["amount"], form["category"], form["date"], form["description"]
     )
@@ -380,6 +396,52 @@ def add_expense():
 
     create_expense(session["user_id"], **cleaned)
     flash("Expense added.", "success")
+    return redirect(url_for("profile"))
+
+
+@app.route("/expenses/<int:id>/edit", methods=["GET", "POST"])
+def edit_expense(id):
+    if not session.get("user_id"):
+        return redirect(url_for("login"))
+
+    if get_session_user() is None:
+        return redirect(url_for("login"))
+
+    # sqlite3 raises OverflowError for a larger id, which would be a 500.
+    if id > MAX_SQLITE_INTEGER:
+        abort(404)
+
+    # Filtered by the session's user, so a missing expense and another
+    # user's expense both end in the same 404.
+    expense = get_expense_by_id(id, session["user_id"])
+    if expense is None:
+        abort(404)
+
+    if request.method == "GET":
+        form = {
+            "amount": f"{expense['amount']:.2f}",
+            "category": expense["category"],
+            "date": expense["date"],
+            "description": expense["description"] or "",
+        }
+        return render_expense_form(form, template="edit_expense.html", expense_id=id)
+
+    # The id comes from the URL and the owner from the session, never the form.
+    form = read_expense_form()
+    cleaned, error = validate_expense(
+        form["amount"], form["category"], form["date"], form["description"]
+    )
+
+    if error:
+        return render_expense_form(
+            form, error, template="edit_expense.html", expense_id=id
+        )
+
+    if not update_expense(id, session["user_id"], **cleaned):
+        # The expense was removed between loading the form and saving it.
+        abort(404)
+
+    flash("Expense updated.", "success")
     return redirect(url_for("profile"))
 
 
@@ -396,11 +458,6 @@ def privacy():
 # ------------------------------------------------------------------ #
 # Placeholder routes — students will implement these                  #
 # ------------------------------------------------------------------ #
-
-@app.route("/expenses/<int:id>/edit")
-def edit_expense(id):
-    return "Edit expense — coming in Step 8"
-
 
 @app.route("/expenses/<int:id>/delete")
 def delete_expense(id):

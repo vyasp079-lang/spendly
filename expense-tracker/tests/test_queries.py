@@ -5,6 +5,7 @@ import pytest
 from database.db import get_db
 from database.queries import (
     get_category_breakdown,
+    get_expense_by_id,
     get_recent_transactions,
     get_summary_stats,
     get_user_by_id,
@@ -155,7 +156,7 @@ def test_recent_transactions_row_shape(seed_user_id):
 
     for row in rows:
         assert type(row) is dict
-        assert set(row) == {"date", "description", "category", "amount"}
+        assert set(row) == {"id", "date", "description", "category", "amount"}
 
     newest = rows[0]
     assert newest["category"] == "Other"
@@ -625,3 +626,99 @@ def test_date_range_for_user_without_expenses_is_empty(empty_user_id):
     assert get_summary_stats(empty_user_id, **period)["top_category"] is None
     assert get_recent_transactions(empty_user_id, **period) == []
     assert get_category_breakdown(empty_user_id, **period) == []
+
+
+# ------------------------------------------------------------------ #
+# Step 8: get_expense_by_id() and the id in get_recent_transactions() #
+# ------------------------------------------------------------------ #
+
+
+def stored_rows(user_id):
+    """One user's expenses rows as dicts, read straight from the test database."""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM expenses WHERE user_id = ? ORDER BY id", (user_id,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def stored_row(user_id, description):
+    rows = [row for row in stored_rows(user_id) if row["description"] == description]
+    assert len(rows) == 1
+    return rows[0]
+
+
+def test_expense_by_id_returns_the_five_keys_with_raw_values(seed_user_id):
+    """Tests to write: get_expense_by_id() returns the five keys, raw, for the owner."""
+    stored = stored_row(seed_user_id, "Electricity bill")
+
+    expense = get_expense_by_id(stored["id"], seed_user_id)
+
+    assert type(expense) is dict
+    assert set(expense) == {"id", "amount", "category", "date", "description"}
+    assert expense["id"] == stored["id"]
+    assert isinstance(expense["amount"], float)
+    assert expense["amount"] == pytest.approx(1850.0)
+    assert expense["category"] == "Bills"
+    assert expense["date"] == day(5)
+    assert expense["description"] == "Electricity bill"
+
+
+def test_expense_by_id_missing_description_is_none(empty_user_id):
+    """Query helpers: values are raw, with None for a missing description."""
+    add_expense(empty_user_id, 450.0, "Health", "2026-01-15", None)
+    stored = stored_rows(empty_user_id)[0]
+
+    expense = get_expense_by_id(stored["id"], empty_user_id)
+
+    assert expense["description"] is None
+    assert expense["date"] == "2026-01-15"
+    assert expense["amount"] == pytest.approx(450.0)
+
+
+def test_expense_by_id_returns_none_for_another_users_expense(
+    seed_user_id, empty_user_id
+):
+    """Tests to write: get_expense_by_id() returns None for another user's expense."""
+    stored = stored_row(seed_user_id, "Electricity bill")
+    add_expense(empty_user_id, 75.0, "Food", "2026-01-15", "Asha's chai")
+    ashas = stored_rows(empty_user_id)[0]
+
+    assert get_expense_by_id(stored["id"], empty_user_id) is None
+    assert get_expense_by_id(ashas["id"], seed_user_id) is None
+    assert get_expense_by_id(ashas["id"], empty_user_id)["description"] == "Asha's chai"
+
+
+def test_expense_by_id_returns_none_for_an_id_that_does_not_exist(seed_user_id):
+    """Tests to write: get_expense_by_id() returns None for an id that does not exist."""
+    assert get_expense_by_id(99999, seed_user_id) is None
+
+
+def test_recent_transactions_each_id_matches_its_row(seed_user_id):
+    """Tests to write: each dict from get_recent_transactions() has its row's id."""
+    by_id = {row["id"]: row for row in stored_rows(seed_user_id)}
+
+    rows = get_recent_transactions(seed_user_id)
+
+    assert len(rows) == 8
+    assert {row["id"] for row in rows} == set(by_id)
+    for row in rows:
+        stored = by_id[row["id"]]
+        assert row["description"] == stored["description"]
+        assert row["category"] == stored["category"]
+        assert row["date"] == stored["date"]
+        assert row["amount"] == pytest.approx(stored["amount"])
+
+
+def test_recent_transactions_ids_belong_to_the_given_user_only(
+    seed_user_id, empty_user_id
+):
+    """Query helpers: the id is added and nothing else about the query changes."""
+    add_expense(empty_user_id, 75.0, "Food", "2026-01-15", "Asha's chai")
+    ashas = stored_rows(empty_user_id)[0]
+
+    assert [row["id"] for row in get_recent_transactions(empty_user_id)] == [ashas["id"]]
+    assert ashas["id"] not in [row["id"] for row in get_recent_transactions(seed_user_id)]
