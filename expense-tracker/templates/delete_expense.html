@@ -32,6 +32,11 @@
             </dl>
 
             <form method="post" action="{{ url_for('delete_expense', id=expense_id) }}">
+                {# This form has no fields of its own. The token is left out only
+                   when CSRF checking is switched off, which the tests do. #}
+                {% if config.get('WTF_CSRF_ENABLED', True) %}
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% endif %}
                 <div class="expense-form-actions">
                     <button type="submit" class="btn-submit expense-delete-button">Delete expense</button>
                     <a class="expense-cancel" href="{{ url_for('profile') }}">Cancel</a>

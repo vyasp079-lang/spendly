@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Something went wrong — Spendly{% endblock %}
+
+{% block content %}
+<section class="error-section">
+    <div class="error-container">
+        <h1 class="error-title">Something went wrong</h1>
+        <p class="error-text">Sorry, that did not work. Please try again in a moment.</p>
+        <div class="error-actions">
+            <a class="error-link" href="{{ url_for('landing') }}">Back to home</a>
+        </div>
+    </div>
+</section>
+{% endblock %}

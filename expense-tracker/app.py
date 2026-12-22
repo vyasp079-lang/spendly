@@ -4,8 +4,10 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from flask_wtf.csrf import CSRFError, CSRFProtect
 from werkzeug.security import check_password_hash
 
+from config import load_config
 from database.db import (
     CATEGORIES,
     create_expense,
@@ -13,6 +15,7 @@ from database.db import (
     # Renamed because the view below keeps the name delete_expense, which
     # the templates' url_for('delete_expense', ...) depends on.
     delete_expense as delete_expense_row,
+    get_db,
     get_user_by_email,
     init_db,
     seed_db,
@@ -26,17 +29,26 @@ from database.queries import (
     get_user_by_id,
 )
 
+# Raises RuntimeError when production is asked for without a real SECRET_KEY,
+# so the server never starts with a guessable one.
+settings = load_config(os.environ)
+
 app = Flask(__name__)
-# Needed for flash messages. The fallback is for local development only;
-# set SECRET_KEY in the environment for any real deployment.
-app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
-# Ask browsers not to send the session cookie on cross-site POSTs. This
-# narrows CSRF but does not replace a CSRF token.
+# Signs the session cookie (and so the flash messages) and the CSRF tokens.
+app.secret_key = settings["SECRET_KEY"]
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+# Secure cookies are only sent over HTTPS, so this is on in production only.
+app.config["SESSION_COOKIE_SECURE"] = settings["SESSION_COOKIE_SECURE"]
+
+# Every POST must carry the csrf_token its form was rendered with.
+csrf = CSRFProtect(app)
 
 with app.app_context():
     init_db()
-    seed_db()
+    # The demo user's password is public, so it is created in development only.
+    if settings["SEED_DEMO_DATA"]:
+        seed_db()
 
 
 # ------------------------------------------------------------------ #
@@ -501,5 +513,38 @@ def privacy():
     return render_template("privacy.html")
 
 
+@app.route("/health")
+def health():
+    """For the host's health check: says only whether the database opens."""
+    try:
+        conn = get_db()
+        try:
+            conn.execute("SELECT 1")
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return "unavailable", 503, {"Content-Type": "text/plain; charset=utf-8"}
+    return "ok", 200, {"Content-Type": "text/plain; charset=utf-8"}
+
+
+# ------------------------------------------------------------------ #
+# Error pages                                                         #
+# ------------------------------------------------------------------ #
+
+@app.errorhandler(CSRFError)
+def csrf_error(error):
+    return render_template("400.html"), 400
+
+
+@app.errorhandler(404)
+def not_found(error):
+    return render_template("404.html"), 404
+
+
+@app.errorhandler(500)
+def server_error(error):
+    return render_template("500.html"), 500
+
+
 if __name__ == "__main__":
-    app.run(debug=True, port=5001)
+    app.run(debug=settings["DEBUG"], port=settings["PORT"])
