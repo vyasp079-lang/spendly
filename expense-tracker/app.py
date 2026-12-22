@@ -57,6 +57,56 @@ def format_date(iso_date):
     return f"{d.day} {d.strftime('%b %Y')}"
 
 
+def parse_date_filter(date_from, date_to):
+    """Clean the profile page's date filter.
+
+    Returns (date_from, date_to, error). Each date comes back as a
+    'YYYY-MM-DD' string, or None when it is empty, missing or not a date.
+    error is a message for the user, or None when the filter is usable.
+    """
+    start, start_ok = _parse_one_date(date_from)
+    end, end_ok = _parse_one_date(date_to)
+
+    error = None
+    if not (start_ok and end_ok):
+        error = "Please enter valid dates."
+    elif start and end and start > end:
+        error = "The start date must be on or before the end date."
+
+    # Re-formatted so the query always compares 'YYYY-MM-DD' text.
+    return (
+        start.isoformat() if start else None,
+        end.isoformat() if end else None,
+        error,
+    )
+
+
+def _parse_one_date(value):
+    """Return (date, is_valid) for one filter field.
+
+    An empty or missing value is valid and gives (None, True); text that
+    is not a date gives (None, False).
+    """
+    value = (value or "").strip()
+    if not value:
+        return None, True
+    try:
+        return date.fromisoformat(value), True
+    except ValueError:
+        return None, False
+
+
+def format_period(date_from=None, date_to=None):
+    """Describe a date range in words, for example 'From 5 Dec 2026'."""
+    if date_from and date_to:
+        return f"{format_date(date_from)} – {format_date(date_to)}"
+    if date_from:
+        return f"From {format_date(date_from)}"
+    if date_to:
+        return f"Up to {format_date(date_to)}"
+    return "All time"
+
+
 # ------------------------------------------------------------------ #
 # Routes                                                              #
 # ------------------------------------------------------------------ #
@@ -144,14 +194,25 @@ def profile():
         session.clear()
         return redirect(url_for("login"))
 
-    summary = get_summary_stats(user_id)
+    date_from, date_to, filter_error = parse_date_filter(
+        request.args.get("date_from"), request.args.get("date_to")
+    )
+    # A filter with an error is not applied: the page shows all-time data,
+    # while the inputs keep whatever valid dates the user typed.
+    filter_active = filter_error is None and bool(date_from or date_to)
+    applied_dates = (
+        {"date_from": date_from, "date_to": date_to} if filter_active else {}
+    )
+
+    summary = get_summary_stats(user_id, **applied_dates)
     count = summary["transaction_count"]
     category_count = summary["category_count"]
 
     if count == 0:
-        count_note = "No expenses yet"
+        empty_suffix = "in this period" if filter_active else "yet"
+        count_note = f"No expenses {empty_suffix}"
         top_category = "—"
-        top_note = "Nothing spent yet"
+        top_note = f"Nothing spent {empty_suffix}"
     else:
         noun = "category" if category_count == 1 else "categories"
         count_note = f"Across {category_count} {noun}"
@@ -159,7 +220,11 @@ def profile():
         top_note = f"{format_rupees(summary['top_category_total'])} spent"
 
     stats = [
-        {"label": "Total spent", "value": format_rupees(summary["total_spent"]), "note": "All time"},
+        {
+            "label": "Total spent",
+            "value": format_rupees(summary["total_spent"]),
+            "note": format_period(**applied_dates),
+        },
         {"label": "Transactions", "value": str(count), "note": count_note},
         {"label": "Top category", "value": top_category, "note": top_note},
     ]
@@ -171,12 +236,12 @@ def profile():
             "category": tx["category"],
             "amount": format_rupees(tx["amount"]),
         }
-        for tx in get_recent_transactions(user_id)
+        for tx in get_recent_transactions(user_id, **applied_dates)
     ]
 
     categories = [
         {"name": cat["name"], "total": format_rupees(cat["total"]), "percent": cat["percent"]}
-        for cat in get_category_breakdown(user_id)
+        for cat in get_category_breakdown(user_id, **applied_dates)
     ]
 
     return render_template(
@@ -185,6 +250,10 @@ def profile():
         stats=stats,
         transactions=transactions,
         categories=categories,
+        date_from=date_from or "",
+        date_to=date_to or "",
+        filter_active=filter_active,
+        filter_error=filter_error,
     )
 
 

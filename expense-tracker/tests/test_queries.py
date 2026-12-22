@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from database.db import get_db
@@ -314,3 +316,312 @@ def test_category_breakdown_only_counts_the_given_user(seed_user_id, empty_user_
     assert other_breakdown[0]["name"] == "Travel"
     assert other_breakdown[0]["total"] == pytest.approx(999.0)
     assert other_breakdown[0]["percent"] == 100
+
+
+# ------------------------------------------------------------------ #
+# Date filter (Step 6)                                                #
+# ------------------------------------------------------------------ #
+
+def day(n):
+    """Day n of the current month as 'YYYY-MM-DD', the way seed_db() builds it."""
+    return date.today().replace(day=n).isoformat()
+
+
+def test_summary_stats_within_a_date_range(seed_user_id):
+    stats = get_summary_stats(seed_user_id, date_from=day(5), date_to=day(16))
+
+    assert stats == {
+        "total_spent": 4099.0,
+        "transaction_count": 4,
+        "category_count": 4,
+        "top_category": "Bills",
+        "top_category_total": 1850.0,
+    }
+
+
+def test_summary_stats_with_only_a_start_date(seed_user_id):
+    stats = get_summary_stats(seed_user_id, date_from=day(16))
+
+    assert stats["total_spent"] == 1779.0
+    assert stats["transaction_count"] == 3
+
+
+def test_summary_stats_with_only_an_end_date(seed_user_id):
+    stats = get_summary_stats(seed_user_id, date_to=day(3))
+
+    assert stats["total_spent"] == 570.0
+    assert stats["transaction_count"] == 2
+
+
+def test_date_range_includes_both_ends(seed_user_id):
+    stats = get_summary_stats(seed_user_id, date_from=day(5), date_to=day(5))
+    rows = get_recent_transactions(seed_user_id, date_from=day(5), date_to=day(5))
+
+    assert stats["transaction_count"] == 1
+    assert stats["total_spent"] == 1850.0
+    assert [row["description"] for row in rows] == ["Electricity bill"]
+
+
+def test_recent_transactions_within_a_date_range(seed_user_id):
+    rows = get_recent_transactions(seed_user_id, date_from=day(5), date_to=day(16))
+
+    assert [row["date"] for row in rows] == [day(16), day(12), day(8), day(5)]
+
+
+def test_recent_transactions_date_range_keeps_the_limit(seed_user_id):
+    rows = get_recent_transactions(
+        seed_user_id, limit=2, date_from=day(5), date_to=day(16)
+    )
+
+    assert [row["date"] for row in rows] == [day(16), day(12)]
+
+
+def test_category_breakdown_within_a_date_range(seed_user_id):
+    breakdown = get_category_breakdown(seed_user_id, date_from=day(5), date_to=day(16))
+
+    assert [item["name"] for item in breakdown] == [
+        "Bills",
+        "Shopping",
+        "Health",
+        "Entertainment",
+    ]
+    assert sum(item["percent"] for item in breakdown) == 100
+
+
+def test_date_range_with_no_expenses_is_empty(seed_user_id):
+    period = {"date_from": "2000-01-01", "date_to": "2000-12-31"}
+
+    assert get_summary_stats(seed_user_id, **period) == {
+        "total_spent": 0.0,
+        "transaction_count": 0,
+        "category_count": 0,
+        "top_category": None,
+        "top_category_total": 0.0,
+    }
+    assert get_recent_transactions(seed_user_id, **period) == []
+    assert get_category_breakdown(seed_user_id, **period) == []
+
+
+def test_date_range_never_returns_another_users_rows(seed_user_id, empty_user_id):
+    add_expense(empty_user_id, 75.0, "Food", date=day(8), description="Asha's chai")
+    period = {"date_from": day(5), "date_to": day(16)}
+
+    assert get_summary_stats(seed_user_id, **period)["total_spent"] == 4099.0
+    assert get_summary_stats(empty_user_id, **period)["total_spent"] == 75.0
+    assert [
+        row["description"] for row in get_recent_transactions(empty_user_id, **period)
+    ] == ["Asha's chai"]
+    assert [
+        item["name"] for item in get_category_breakdown(empty_user_id, **period)
+    ] == ["Food"]
+
+
+def test_queries_without_dates_are_unchanged(seed_user_id):
+    no_dates = {"date_from": None, "date_to": None}
+
+    assert get_summary_stats(seed_user_id) == get_summary_stats(seed_user_id, **no_dates)
+    assert get_summary_stats(seed_user_id)["transaction_count"] == 8
+    assert get_recent_transactions(seed_user_id) == get_recent_transactions(
+        seed_user_id, **no_dates
+    )
+    assert len(get_recent_transactions(seed_user_id)) == 8
+    assert get_category_breakdown(seed_user_id) == get_category_breakdown(
+        seed_user_id, **no_dates
+    )
+    assert len(get_category_breakdown(seed_user_id)) == 7
+
+
+# ------------------------------------------------------------------ #
+# Date filter (Step 6): further cases from the spec                   #
+# ------------------------------------------------------------------ #
+
+def test_recent_transactions_with_only_a_start_date(seed_user_id):
+    """Definition of done: only a start date filters on that side alone."""
+    rows = get_recent_transactions(seed_user_id, date_from=day(16))
+
+    assert [row["date"] for row in rows] == [day(25), day(20), day(16)]
+
+
+def test_recent_transactions_with_only_an_end_date(seed_user_id):
+    """Definition of done: only an end date filters on that side alone."""
+    rows = get_recent_transactions(seed_user_id, date_to=day(3))
+
+    assert [row["date"] for row in rows] == [day(3), day(1)]
+
+
+def test_category_breakdown_with_only_a_start_date(seed_user_id):
+    """Definition of done: only a start date filters the breakdown too."""
+    breakdown = get_category_breakdown(seed_user_id, date_from=day(16))
+
+    assert sum(item["total"] for item in breakdown) == pytest.approx(1779.0)
+    assert sum(item["percent"] for item in breakdown) == 100
+
+
+def test_category_breakdown_with_only_an_end_date(seed_user_id):
+    """Definition of done: only an end date filters the breakdown too."""
+    breakdown = get_category_breakdown(seed_user_id, date_to=day(3))
+
+    assert sum(item["total"] for item in breakdown) == pytest.approx(570.0)
+    assert sum(item["percent"] for item in breakdown) == 100
+
+
+def test_category_breakdown_date_range_includes_both_ends(seed_user_id):
+    """Unit tests: both ends are inclusive, day 5 to day 5 is one expense (1850.0)."""
+    breakdown = get_category_breakdown(seed_user_id, date_from=day(5), date_to=day(5))
+
+    assert len(breakdown) == 1
+    assert breakdown[0]["total"] == pytest.approx(1850.0)
+    assert breakdown[0]["percent"] == 100
+
+
+def test_date_range_drops_rows_just_outside_and_keeps_rows_on_the_bounds(empty_user_id):
+    """Query helpers: `date >= date_from` and `date <= date_to`, both inclusive."""
+    add_expense(empty_user_id, 40.0, "Transport", "2026-03-09", "Day before start")
+    add_expense(empty_user_id, 250.0, "Food", "2026-03-10", "On the start date")
+    add_expense(empty_user_id, 899.0, "Shopping", "2026-03-20", "On the end date")
+    add_expense(empty_user_id, 60.0, "Transport", "2026-03-21", "Day after end")
+    period = {"date_from": "2026-03-10", "date_to": "2026-03-20"}
+
+    stats = get_summary_stats(empty_user_id, **period)
+    rows = get_recent_transactions(empty_user_id, **period)
+    breakdown = get_category_breakdown(empty_user_id, **period)
+
+    assert stats["total_spent"] == pytest.approx(1149.0)
+    assert stats["transaction_count"] == 2
+    assert stats["category_count"] == 2
+    assert stats["top_category"] == "Shopping"
+    assert [row["description"] for row in rows] == [
+        "On the end date",
+        "On the start date",
+    ]
+    assert sorted(item["name"] for item in breakdown) == ["Food", "Shopping"]
+
+
+def test_recent_transactions_date_range_keeps_default_limit_of_ten(empty_user_id):
+    """Rules: the history keeps its limit of 10 rows, newest first, within the range."""
+    for n in range(1, 13):
+        add_expense(empty_user_id, 20.0, "Food", f"2026-01-{n:02d}", f"Chai {n:02d}")
+    add_expense(empty_user_id, 500.0, "Bills", "2026-02-01", "Outside the range")
+
+    rows = get_recent_transactions(
+        empty_user_id, date_from="2026-01-01", date_to="2026-01-31"
+    )
+
+    assert len(rows) == 10
+    assert rows[0]["description"] == "Chai 12"
+    assert rows[-1]["description"] == "Chai 03"
+    dates = [row["date"] for row in rows]
+    assert dates == sorted(dates, reverse=True)
+    assert all("2026-01-01" <= d <= "2026-01-31" for d in dates)
+
+
+def test_category_breakdown_percents_add_up_to_100_when_range_needs_rounding(
+    empty_user_id,
+):
+    """Rules: category percentages still add up to exactly 100 within the range."""
+    # Three equal thirds inside the range would round to 33 + 33 + 33 = 99.
+    for category in ("Food", "Bills", "Transport"):
+        add_expense(empty_user_id, 100.0, category, "2026-04-10")
+    # A large expense outside the range must not take part in the percentages.
+    add_expense(empty_user_id, 5000.0, "Shopping", "2026-05-10")
+
+    breakdown = get_category_breakdown(
+        empty_user_id, date_from="2026-04-01", date_to="2026-04-30"
+    )
+
+    assert sorted(item["name"] for item in breakdown) == ["Bills", "Food", "Transport"]
+    assert sum(item["percent"] for item in breakdown) == 100
+
+
+def test_seed_user_date_range_excludes_another_users_rows(seed_user_id, empty_user_id):
+    """Unit tests: a date range never returns another user's rows."""
+    add_expense(empty_user_id, 2500.0, "Travel", date=day(8), description="Asha's train")
+    period = {"date_from": day(5), "date_to": day(16)}
+
+    rows = get_recent_transactions(seed_user_id, **period)
+    breakdown = get_category_breakdown(seed_user_id, **period)
+
+    assert len(rows) == 4
+    assert "Asha's train" not in [row["description"] for row in rows]
+    assert "Travel" not in [item["name"] for item in breakdown]
+    assert sum(item["total"] for item in breakdown) == pytest.approx(4099.0)
+    assert get_summary_stats(seed_user_id, **period)["transaction_count"] == 4
+
+
+# ------------------------------------------------------------------ #
+# Date filter (Step 6): signatures and the range's other values       #
+# ------------------------------------------------------------------ #
+
+def test_date_arguments_follow_the_spec_signatures(seed_user_id):
+    """Query helpers: (user_id, date_from, date_to) and (user_id, limit, date_from, date_to)."""
+    by_keyword = {"date_from": day(5), "date_to": day(16)}
+
+    assert get_summary_stats(seed_user_id, day(5), day(16)) == get_summary_stats(
+        seed_user_id, **by_keyword
+    )
+    assert get_recent_transactions(
+        seed_user_id, 10, day(5), day(16)
+    ) == get_recent_transactions(seed_user_id, **by_keyword)
+    assert get_category_breakdown(seed_user_id, day(5), day(16)) == get_category_breakdown(
+        seed_user_id, **by_keyword
+    )
+    assert get_summary_stats(seed_user_id, day(5), day(16))["transaction_count"] == 4
+
+
+def test_date_range_results_keep_raw_values(seed_user_id):
+    """Rules: formatting stays in Python; the query functions keep returning raw values."""
+    period = {"date_from": day(5), "date_to": day(16)}
+
+    stats = get_summary_stats(seed_user_id, **period)
+    rows = get_recent_transactions(seed_user_id, **period)
+    breakdown = get_category_breakdown(seed_user_id, **period)
+
+    assert isinstance(stats["total_spent"], float)
+    assert isinstance(stats["top_category_total"], float)
+    for row in rows:
+        assert isinstance(row["amount"], float)
+        assert row["date"] == date.fromisoformat(row["date"]).isoformat()
+    for item in breakdown:
+        assert isinstance(item["total"], float)
+        assert isinstance(item["percent"], int)
+
+
+def test_category_breakdown_totals_match_summary_within_a_date_range(seed_user_id):
+    """Overview: the stats and the breakdown narrow to the same range."""
+    period = {"date_from": day(5), "date_to": day(16)}
+
+    stats = get_summary_stats(seed_user_id, **period)
+    breakdown = get_category_breakdown(seed_user_id, **period)
+
+    assert sum(item["total"] for item in breakdown) == pytest.approx(4099.0)
+    assert len(breakdown) == stats["category_count"] == 4
+    assert breakdown[0]["name"] == stats["top_category"] == "Bills"
+
+
+@pytest.mark.parametrize(
+    "period",
+    [
+        {"date_from": "2999-01-01"},
+        {"date_to": "2000-12-31"},
+    ],
+)
+def test_one_sided_range_with_no_expenses_is_empty(seed_user_id, period):
+    """Unit tests: a range with no expenses returns zeros, None and empty lists."""
+    stats = get_summary_stats(seed_user_id, **period)
+
+    assert stats["total_spent"] == 0.0
+    assert stats["transaction_count"] == 0
+    assert stats["category_count"] == 0
+    assert stats["top_category"] is None
+    assert get_recent_transactions(seed_user_id, **period) == []
+    assert get_category_breakdown(seed_user_id, **period) == []
+
+
+def test_date_range_for_user_without_expenses_is_empty(empty_user_id):
+    """Rules: a range with no expenses gives zeros with no division by zero."""
+    period = {"date_from": day(5), "date_to": day(16)}
+
+    assert get_summary_stats(empty_user_id, **period)["total_spent"] == 0.0
+    assert get_summary_stats(empty_user_id, **period)["top_category"] is None
+    assert get_recent_transactions(empty_user_id, **period) == []
+    assert get_category_breakdown(empty_user_id, **period) == []

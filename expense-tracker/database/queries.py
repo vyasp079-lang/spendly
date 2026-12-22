@@ -37,26 +37,50 @@ def get_user_by_id(user_id):
     }
 
 
-def get_summary_stats(user_id):
-    """Return the user's headline numbers: totals, counts and top category."""
+def _date_clause(date_from, date_to):
+    """Return the SQL fragment and parameters for an optional date range.
+
+    Both ends are inclusive, and either may be None for "no bound on that
+    side". The fragment is made only of the fixed strings below; the dates
+    themselves always travel as ? parameters.
+    """
+    clause = ""
+    params = []
+    if date_from is not None:
+        clause += " AND date >= ?"
+        params.append(date_from)
+    if date_to is not None:
+        clause += " AND date <= ?"
+        params.append(date_to)
+    return clause, params
+
+
+def get_summary_stats(user_id, date_from=None, date_to=None):
+    """Return the user's headline numbers: totals, counts and top category.
+
+    date_from and date_to (ISO strings, inclusive) narrow it to a period.
+    """
+    date_clause, date_params = _date_clause(date_from, date_to)
+    params = (user_id, *date_params)
+
     conn = get_db()
     try:
         totals = conn.execute(
             "SELECT COALESCE(SUM(amount), 0) AS total_spent, "
             "COUNT(*) AS transaction_count, "
             "COUNT(DISTINCT category) AS category_count "
-            "FROM expenses WHERE user_id = ?",
-            (user_id,),
+            "FROM expenses WHERE user_id = ?" + date_clause,
+            params,
         ).fetchone()
 
         # Highest total first; a tie goes to the category that sorts first.
         top = conn.execute(
             "SELECT category, SUM(amount) AS total "
-            "FROM expenses WHERE user_id = ? "
+            "FROM expenses WHERE user_id = ?" + date_clause + " "
             "GROUP BY category "
             "ORDER BY total DESC, category ASC "
             "LIMIT 1",
-            (user_id,),
+            params,
         ).fetchone()
     finally:
         conn.close()
@@ -70,14 +94,20 @@ def get_summary_stats(user_id):
     }
 
 
-def get_recent_transactions(user_id, limit=10):
-    """Return the user's newest expenses as a list of dicts, newest first."""
+def get_recent_transactions(user_id, limit=10, date_from=None, date_to=None):
+    """Return the user's newest expenses as a list of dicts, newest first.
+
+    date_from and date_to (ISO strings, inclusive) narrow it to a period.
+    """
+    date_clause, date_params = _date_clause(date_from, date_to)
+
     conn = get_db()
     try:
         rows = conn.execute(
             "SELECT date, description, category, amount FROM expenses "
-            "WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT ?",
-            (user_id, limit),
+            "WHERE user_id = ?" + date_clause + " "
+            "ORDER BY date DESC, id DESC LIMIT ?",
+            (user_id, *date_params, limit),
         ).fetchall()
     finally:
         conn.close()
@@ -93,19 +123,23 @@ def get_recent_transactions(user_id, limit=10):
     ]
 
 
-def get_category_breakdown(user_id):
+def get_category_breakdown(user_id, date_from=None, date_to=None):
     """Return the user's spending per category, largest first, with percentages.
 
     Each item is {"name", "total", "percent"}. The percentages are whole
-    numbers that always add up to exactly 100.
+    numbers that always add up to exactly 100. date_from and date_to (ISO
+    strings, inclusive) narrow it to a period.
     """
+    date_clause, date_params = _date_clause(date_from, date_to)
+
     conn = get_db()
     try:
         rows = conn.execute(
             "SELECT category, SUM(amount) AS total FROM expenses "
-            "WHERE user_id = ? GROUP BY category "
+            "WHERE user_id = ?" + date_clause + " "
+            "GROUP BY category "
             "ORDER BY total DESC, category ASC",
-            (user_id,),
+            (user_id, *date_params),
         ).fetchall()
     finally:
         conn.close()

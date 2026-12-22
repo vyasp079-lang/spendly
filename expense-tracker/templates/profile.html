@@ -20,6 +20,28 @@
             </div>
         </div>
 
+        <div class="profile-card profile-filter">
+            {% if filter_error %}
+            <p class="profile-filter-error" role="alert">{{ filter_error }}</p>
+            {% endif %}
+            <form class="profile-filter-form" method="get" action="{{ url_for('profile') }}">
+                <div class="profile-filter-field">
+                    <label for="date_from">From</label>
+                    <input type="date" id="date_from" name="date_from" value="{{ date_from }}">
+                </div>
+                <div class="profile-filter-field">
+                    <label for="date_to">To</label>
+                    <input type="date" id="date_to" name="date_to" value="{{ date_to }}">
+                </div>
+                <div class="profile-filter-actions">
+                    <button type="submit" class="profile-filter-apply">Apply</button>
+                    {% if filter_active %}
+                    <a class="profile-filter-clear" href="{{ url_for('profile') }}">Clear</a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+
         <div class="profile-stats">
             {% for stat in stats %}
             <div class="profile-card profile-stat">
@@ -55,7 +77,7 @@
                     </tbody>
                 </table>
                 {% else %}
-                <p class="profile-empty">No expenses yet.</p>
+                <p class="profile-empty">{% if filter_active %}No expenses in this period.{% else %}No expenses yet.{% endif %}</p>
                 {% endif %}
             </div>
 
@@ -74,7 +96,7 @@
                     {% endfor %}
                 </ul>
                 {% else %}
-                <p class="profile-empty">Nothing to break down yet.</p>
+                <p class="profile-empty">{% if filter_active %}Nothing to break down in this period.{% else %}Nothing to break down yet.{% endif %}</p>
                 {% endif %}
             </div>
         </div>
